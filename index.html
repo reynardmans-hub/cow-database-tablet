@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d3a">
+<title>Cow Database</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="shell">
+  <nav id="nav" aria-label="Main">
+    <div class="brand"><img src="icons/icon-192.png" alt=""><span>Cow Database</span></div>
+    <button data-go="herd">Herd</button>
+    <button data-go="book">Cow Book</button>
+    <div class="nav-h">Record</div>
+    <button data-go="calving">Calving</button>
+    <button data-go="treatment">Treatment</button>
+    <button data-go="weight">Weights</button>
+    <button data-go="disposal">Sold / dead</button>
+    <button data-go="health">Health</button>
+    <button data-go="camp">Camp move</button>
+    <div class="nav-h">Sync</div>
+    <button data-go="entries">My entries <span class="badge" id="badge-unsent" hidden></span></button>
+    <button data-go="sync">Sync &amp; settings</button>
+  </nav>
+  <main id="main">
+    <header id="top">
+      <button id="menu" aria-label="Menu">&#9776;</button>
+      <h1 id="title">Cow Database</h1>
+      <div id="top-info"></div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<datalist id="tags-active"></datalist>
+<datalist id="tags-all"></datalist>
+<datalist id="medicines"></datalist>
+<datalist id="conditions"></datalist>
+<script src="core.js"></script>
+<script src="onedrive.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

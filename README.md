@@ -1,6 +1,6 @@
-# Cow Database - tablet app (v01.2)
+# Cow Database - tablet app (v01.3)
 
-Offline web app for the Samsung Galaxy Tab S11 (Android 16, Chrome). Shows the herd and records calvings, treatments, weights, sold/dead/missing, health and camp moves. Syncs with the Main PC through **OneDrive**, without any Microsoft app registration (route B, 9 Dec 2026).
+Offline web app for the Samsung Galaxy Tab S11 (Android 16, Chrome). Shows the herd and the PC's View screens (Home, Cow Book, Calving record, Weight Matrix, Data Quality - read-only, as of the last herd file) and records calvings, treatments, weights, sold/dead/missing, health and camp moves. Syncs with the Main PC through **OneDrive**, without any Microsoft app registration (route B, 9 Dec 2026).
 
 - **Source:** `E:\Apps\Python_Apps\Cow_Database\tablet_app\` (this folder)
 - **Web address:** `https://<your GitHub user>.github.io/cow-database-tablet/`. The repository is public, so it holds **code only**: no herd data, tokens or backups.

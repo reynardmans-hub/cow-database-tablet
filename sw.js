@@ -1,5 +1,5 @@
 /* Cow Database tablet - offline cache. Bump VERSION on every release. */
-const VERSION = "cowdb-v01.2";
+const VERSION = "cowdb-v01.3";
 const SHELL = ["./", "index.html", "app.css", "core.js", "onedrive.js", "app.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 

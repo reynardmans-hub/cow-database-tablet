@@ -18,14 +18,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #nav button.on { background: rgba(255, 255, 255, .18); font-weight: 700; }
 .nav-h { font-size: .7rem; text-transform: uppercase; opacity: .75; padding: 12px 12px 2px; letter-spacing: .05em; }
 .badge { background: #ffcc33; color: #222; border-radius: 99px; padding: 2px 10px; font-size: .8rem; font-weight: 700; }
-#main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+#main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
 #top { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
 #top h1 { font-size: 1.2rem; margin: 0; flex: 1; }
 #top-info { color: var(--muted); font-size: .8rem; text-align: right; }
 #menu { display: none; min-width: var(--tap); min-height: var(--tap); border: 0; background: none; font-size: 1.5rem; }
-#view { flex: 1; overflow: auto; padding: 16px; }
-.split { display: grid; grid-template-columns: minmax(300px, 40%) 1fr; gap: 16px; height: 100%; }
-.split > * { min-height: 0; overflow: auto; }
+#view { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+/* Herd: the list and the cow card scroll on their own */
+#view:has(> .split) { overflow: hidden; display: flex; flex-direction: column; }
+.split { display: grid; grid-template-columns: minmax(300px, 40%) 1fr; gap: 16px; flex: 1; min-height: 0; }
+.split > * { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .row > label { flex: 1 1 200px; }
@@ -93,3 +95,33 @@ table.ev td:first-child { white-space: nowrap; color: var(--muted); width: 1%; }
 a.chip { color: inherit; text-decoration: none; }
 
 .row > label.btn.pick { flex: none; flex-direction: row; align-items: center; justify-content: center; font-size: 1rem; color: #fff; margin: 0; }
+
+/* View screens (v01.3) */
+.small { font-size: .8rem; }
+.tw { overflow: auto; max-height: calc(100vh - 260px); background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.tbl { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.tbl th, .tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.tbl th { position: sticky; top: 0; background: var(--card); z-index: 2; font-size: .8rem; color: var(--muted); }
+.tbl td:first-child, .tbl th:first-child { position: sticky; left: 0; background: var(--card); z-index: 1; }
+.tbl th:first-child { z-index: 3; }
+.tbl.wrap td:last-child { white-space: normal; min-width: 260px; }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl td.yr { text-align: center; padding: 8px 4px; min-width: 30px; }
+.tbl td.yr.yes { color: var(--ok); }
+.tbl td.yr.no, .no { color: var(--err); font-weight: 700; }
+a.cow { color: var(--green); font-weight: 700; text-decoration: none; }
+.cls { display: inline-block; border-radius: 99px; padding: 2px 10px; font-size: .75rem; font-weight: 700; }
+.cls.ok { background: #e6efe7; color: var(--ok); }
+.cls.mid { background: #e3ecf8; color: #1d4f91; }
+.cls.bad { background: #fde3e1; color: var(--err); }
+.cls.none { background: #eee; color: #555; }
+button.chip { border: 2px solid transparent; min-height: 44px; padding: 6px 14px; font-size: .85rem; cursor: pointer; }
+button.chip.on { border-color: var(--ink); }
+.sev { font-weight: 700; font-size: .8rem; }
+.sev.error { color: var(--err); } .sev.warning { color: var(--warn); } .sev.info { color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; text-align: left; color: var(--muted);
+  font-size: .85rem; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.tile b { font-size: 1.8rem; color: var(--ink); }
+.tile.on { outline: 3px solid var(--green-2); }
+td.kg { cursor: pointer; }

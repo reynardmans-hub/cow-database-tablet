@@ -1,7 +1,7 @@
 /* Cow Database tablet - screens. Plain JavaScript, no libraries. */
 "use strict";
 
-const APP_VERSION = "v01.2";
+const APP_VERSION = "v01.3";
 const S = { herdDoc: null, entries: [], herd: new Map(), byPk: new Map(), view: "herd", sel: "",
   filter: "ACTIVE", q: "", gotAt: "", sentAt: "", persisted: false };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -53,7 +53,7 @@ async function saveEntry(e) {
 }
 
 // ------------------------------------------------------------------ routing
-const TITLES = { herd: "Herd", book: "Cow Book", calving: "Calving", treatment: "Treatment",
+const TITLES = { home: "Home", herd: "Herd", book: "Cow Book", calvrec: "Calving record", matrix: "Weight Matrix", quality: "Data Quality", calving: "Calving", treatment: "Treatment",
   weight: "Weights", disposal: "Sold / dead / missing", health: "Health", camp: "Camp move",
   entries: "My entries", sync: "Sync & settings" };
 
@@ -70,7 +70,8 @@ function go(view, arg) {
       <button class="btn" onclick="go('sync')">Open Sync</button></div>`;
     return;
   }
-  ({ herd: viewHerd, book: viewBook, entries: viewEntries, sync: viewSync }[view] || ((a) => viewForm(view, a)))(arg);
+  ({ home: viewHome, herd: viewHerd, book: viewBook, calvrec: viewCalvRec, matrix: viewMatrix, quality: viewQuality,
+    entries: viewEntries, sync: viewSync }[view] || ((a) => viewForm(view, a)))(arg);
 }
 
 // ------------------------------------------------------------------ herd + cow card
@@ -87,6 +88,7 @@ function viewHerd(tag) {
   $("#flt").onclick = (e) => { const f = e.target.dataset.f; if (f) { S.filter = f; viewHerd(); } };
   drawList();
   drawCard();
+  if (tag) { const li = $("#list li.on"); if (li) li.scrollIntoView({ block: "center" }); }
 }
 function drawList() {
   const q = Core.normTag(S.q);
@@ -115,6 +117,7 @@ function pill(r) {
 }
 function drawCard() {
   const el = $("#card");
+  el.scrollTop = 0;
   const r = S.herd.get(Core.normTag(S.sel));
   if (!r) { el.innerHTML = `<div class="card muted">Tap an animal to see its card.</div>`; return; }
   const ev = ((S.herdDoc.events || {})[r.AnimalPK] || []).slice().reverse();
@@ -136,6 +139,7 @@ function drawCard() {
       <button class="btn small ghost" data-do="disposal">Sold / dead</button></div>` : ""}</div>
     ${mine.length ? `<div class="card"><h3>On this tablet, not on the PC yet</h3><ul class="msgs">${mine.map((e) => `<li class="w">${esc(Core.summary(e.EntryType, e.Data))}</li>`).join("")}</ul></div>` : ""}
     ${calves.length ? `<div class="card"><h3>Calves (${calves.length})</h3><div class="chips">${calves.map(([t, s, b]) => `<a href="#" class="chip" data-t="${esc(t)}">${esc(t)} ${esc(s)} · ${D(b)}</a>`).join("")}</div></div>` : ""}
+    ${cardCalving(r)}${cardIssues(r)}
     <div class="card"><h3>History</h3>${ev.length ? `<table class="ev">${ev.map(([d, t]) => `<tr><td>${D(d)}</td><td>${esc(t)}</td></tr>`).join("")}</table>` : `<p class="muted">No events recorded.</p>`}</div>`;
   el.onclick = (e) => {
     const a = e.target.closest("[data-t]");
@@ -154,6 +158,147 @@ function viewBook() {
     <table class="book"><tr><th>Cow</th><th>Status</th>${Array.from({ length: max }, (_, i) => `<th>Calf ${i + 1}</th>`).join("")}</tr>
     ${rows.map((r) => `<tr><td><b>${esc(r.dam.Tag)}</b></td><td>${pill(r.dam)}</td>${r.calves.slice(0, max).map(([t, s, b]) =>
       `<td>${esc(t)} <span class="muted">${esc(s)} ${esc((b || "").slice(0, 4))}</span></td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+
+// ------------------------------------------------------------------ PC view screens (read-only, from herd.json)
+const VIEWS = () => (S.herdDoc && S.herdDoc.views) || null;
+const NEEDS_NEW_HERD = `<div class="card"><h2>Not in this herd file yet</h2>
+  <p>This screen needs a newer herd file. On the PC press <b>Sync now</b>, then here <b>Sync &amp; settings › Get herd from OneDrive</b>.</p>
+  <button class="btn" onclick="go('sync')">Open Sync</button></div>`;
+const CLS = { "Every year": "ok", "At least every 2nd year": "mid", "Longer gaps": "bad", "No calves yet": "none" };
+const cowLink = (tag) => `<a href="#" class="cow" data-t="${esc(tag)}">${esc(tag)}</a>`;
+function linkCows(el) {
+  el.onclick = (e) => { const a = e.target.closest("a.cow"); if (a) { e.preventDefault(); go("herd", a.dataset.t); } };
+}
+const statusPill = (st) => st === "ACTIVE" ? `<span class="pill">active</span>` : `<span class="pill gone">${esc(st === "UNKNOWN" ? "gone" : String(st || "").toLowerCase())}</span>`;
+
+// Calving record, optionally judged from a later year (same rule as the PC's "Judge from").
+function judged(r, since) {
+  if (!r.Years.length) return r;
+  const missed = since ? r.Missed.filter((y) => y >= since) : r.Missed;
+  let run = 0, longest = 0;
+  for (let i = 0; i < missed.length; i++) { run = i && missed[i] === missed[i - 1] + 1 ? run + 1 : 1; longest = Math.max(longest, run); }
+  const Class = !missed.length ? "Every year" : longest <= 1 ? "At least every 2nd year" : "Longer gaps";
+  return Object.assign({}, r, { Missed: missed, Class });
+}
+S.cr = { status: "ACTIVE", cls: "", q: "", since: 0 };
+function viewCalvRec() {
+  const V = VIEWS();
+  if (!V) { $("#view").innerHTML = NEEDS_NEW_HERD; return; }
+  const cr = V.calving_record, f = S.cr;
+  $("#view").innerHTML = `<div class="search">
+      <input id="crq" type="search" placeholder="Find cow" value="${esc(f.q)}">
+      <select id="crs" style="width:auto"><option value="ACTIVE">Active cows</option><option value="">All cows</option></select>
+      <select id="crf" style="width:auto"><option value="0">Judge from first calf</option>${cr.all_years.map((y) => `<option value="${y}">Judge from ${y}</option>`).join("")}</select></div>
+    <div class="chips" id="crc"></div><p class="muted small" id="crn"></p><div class="tw" id="crt"></div>`;
+  $("#crs").value = f.status; $("#crf").value = String(f.since);
+  const draw = () => {
+    const base = cr.rows.filter((r) => !f.status || r.Status === f.status).map((r) => judged(r, f.since));
+    $("#crc").innerHTML = cr.classes.map((c) => `<button class="chip cls ${CLS[c]} ${f.cls === c ? "on" : ""}" data-c="${esc(c)}">${esc(c)}: <b>${base.filter((r) => r.Class === c).length}</b></button>`).join("");
+    const q = Core.normTag(f.q);
+    const rows = base.filter((r) => (!f.cls || r.Class === f.cls) && (!q || Core.normTag(r.Tag).includes(q)))
+      .sort((a, b) => a.Tag.localeCompare(b.Tag, undefined, { numeric: true }));
+    const yrs = cr.years.filter((y) => !f.since || y >= f.since).slice(-15);
+    $("#crn").innerHTML = `${rows.length} cows · ● calved · <span class="no">–</span> no calf in a year she was expected to calve (from her first calf${f.since ? " or " + f.since + ", whichever is later," : ""} up to ${cr.upto}). Twins count once.`;
+    $("#crt").innerHTML = `<table class="tbl cr"><thead><tr><th>Cow</th><th>Status</th><th>Born</th><th>Record</th><th class="num">Calves</th>${yrs.map((y) => `<th class="num">${String(y).slice(2)}</th>`).join("")}<th>Years without a calf</th></tr></thead>
+      <tbody>${rows.map((r) => { const have = new Set(r.Years), miss = new Set(r.Missed);
+        return `<tr><td>${cowLink(r.Tag)}</td><td>${statusPill(r.Status)}</td><td>${esc(r.BirthYear)}</td><td><span class="cls ${CLS[r.Class]}">${esc(r.Class)}</span></td><td class="num">${r.Calves || ""}</td>
+        ${yrs.map((y) => have.has(y) ? `<td class="yr yes">●</td>` : miss.has(y) ? `<td class="yr no">–</td>` : `<td class="yr"></td>`).join("")}<td class="small">${r.Missed.join(", ")}</td></tr>`; }).join("")}</tbody></table>`;
+  };
+  $("#crq").oninput = (e) => { f.q = e.target.value; draw(); };
+  $("#crs").onchange = (e) => { f.status = e.target.value; draw(); };
+  $("#crf").onchange = (e) => { f.since = Number(e.target.value); draw(); };
+  $("#crc").onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) { f.cls = f.cls === b.dataset.c ? "" : b.dataset.c; draw(); } };
+  linkCows($("#crt"));
+  draw();
+}
+function cardCalving(r) {
+  const V = VIEWS();
+  if (!V || r.Sex === "M") return "";
+  const c = V.calving_record.rows.find((x) => x.AnimalPK === r.AnimalPK);
+  if (!c) return "";
+  return `<div class="card"><h3>Calving record <span class="cls ${CLS[c.Class]}">${esc(c.Class)}</span></h3>
+    <dl class="facts"><dt>Years calved</dt><dd>${c.Years.join(", ") || "—"}</dd>
+    <dt>Years without a calf</dt><dd>${c.Missed.join(", ") || "none"}</dd>
+    ${c.Undated ? `<dt>Calves without a date</dt><dd>${c.Undated}</dd>` : ""}</dl></div>`;
+}
+function cardIssues(r) {
+  const V = VIEWS();
+  const list = V ? V.data_quality.filter((x) => x.AnimalPK === r.AnimalPK) : [];
+  if (!list.length) return "";
+  return `<div class="card"><h3>Data to check</h3><ul class="msgs">${list.map((x) =>
+    `<li class="${x.Severity === "error" ? "e" : "w"}">${esc(x.Issue)}</li>`).join("")}</ul></div>`;
+}
+
+S.wm = { status: "ACTIVE", q: "" };
+function viewMatrix() {
+  const V = VIEWS();
+  if (!V) { $("#view").innerHTML = NEEDS_NEW_HERD; return; }
+  const m = V.weight_matrix, f = S.wm;
+  const st = new Map([...S.herd.values()].map((r) => [r.AnimalPK, r.Status]));
+  $("#view").innerHTML = `<div class="search"><input id="wq" type="search" placeholder="Find animal" value="${esc(f.q)}">
+    <select id="ws" style="width:auto"><option value="ACTIVE">Active animals</option><option value="">All animals</option></select></div>
+    <p class="muted small" id="wn"></p><div class="tw" id="wt"></div>`;
+  $("#ws").value = f.status;
+  const draw = () => {
+    const q = Core.normTag(f.q);
+    const rows = m.rows.filter((r) => (!f.status || (st.get(r.AnimalPK) || r.Status) === f.status) && (!q || Core.normTag(r.Tag).includes(q)));
+    $("#wn").textContent = `${rows.length} animals · kg; each cell is the latest weight that year (birth weights left out). Tap a weight for its type and date.`;
+    $("#wt").innerHTML = `<table class="tbl"><thead><tr><th>ID</th>${m.years.map((y) => `<th class="num">${esc(y)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((r) => `<tr><td>${cowLink(r.Tag)}</td>${m.years.map((y) => { const c = r.Years[y];
+        return c ? `<td class="num kg" data-i="${esc(r.Tag + ": " + c.kg + " kg · " + c.type + " · " + (Core.displayDate(c.date) || c.date))}">${esc(c.kg)}</td>` : `<td></td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+  };
+  $("#wq").oninput = (e) => { f.q = e.target.value; draw(); };
+  $("#ws").onchange = (e) => { f.status = e.target.value; draw(); };
+  $("#wt").onclick = (e) => {
+    const a = e.target.closest("a.cow"); if (a) { e.preventDefault(); go("herd", a.dataset.t); return; }
+    const c = e.target.closest("[data-i]"); if (c) toast(c.dataset.i, 4000);
+  };
+  draw();
+}
+
+S.dq = { sev: "", cat: "" };
+function viewQuality() {
+  const V = VIEWS();
+  if (!V) { $("#view").innerHTML = NEEDS_NEW_HERD; return; }
+  const rows = V.data_quality, f = S.dq;
+  const n = (s) => rows.filter((r) => r.Severity === s).length;
+  const cats = [...new Set(rows.map((r) => r.Category))].sort();
+  $("#view").innerHTML = `<div class="tiles">
+      <button class="tile ${f.sev === "error" ? "on" : ""}" data-s="error"><b>${n("error")}</b>Errors - impossible or conflicting</button>
+      <button class="tile ${f.sev === "warning" ? "on" : ""}" data-s="warning"><b>${n("warning")}</b>Warnings - likely gaps</button>
+      <button class="tile ${f.sev === "info" ? "on" : ""}" data-s="info"><b>${n("info")}</b>Info - missing history</button></div>
+    <div class="search"><select id="dc" style="width:auto"><option value="">All categories</option>${cats.map((c) => `<option>${esc(c)}</option>`).join("")}</select><span class="muted" id="dn" style="align-self:center"></span></div>
+    <div class="tw" id="dt"></div>`;
+  $("#dc").value = f.cat;
+  const list = rows.filter((r) => (!f.sev || r.Severity === f.sev) && (!f.cat || r.Category === f.cat));
+  $("#dn").textContent = `${list.length} items`;
+  $("#dt").innerHTML = `<table class="tbl wrap"><thead><tr><th>Level</th><th>Category</th><th>Animal</th><th>Issue</th></tr></thead>
+    <tbody>${list.slice(0, 2000).map((r) => `<tr><td><span class="sev ${esc(r.Severity)}">${esc(r.Severity)}</span></td><td>${esc(r.Category)}</td>
+      <td>${r.Tag ? cowLink(r.Tag) : ""}</td><td>${esc(r.Issue)}</td></tr>`).join("")}</tbody></table>`;
+  $("#view").querySelector(".tiles").onclick = (e) => { const b = e.target.closest("[data-s]"); if (b) { f.sev = f.sev === b.dataset.s ? "" : b.dataset.s; viewQuality(); } };
+  $("#dc").onchange = (e) => { f.cat = e.target.value; viewQuality(); };
+  linkCows($("#dt"));
+}
+
+function viewHome() {
+  const s = S.herdDoc.summary || {}, V = VIEWS();
+  const act = [...S.herd.values()].filter((r) => r.Status === "ACTIVE");
+  const F = act.filter((r) => r.Sex === "F").length, M = act.filter((r) => r.Sex === "M").length;
+  const cr = V ? V.calving_record.rows.filter((r) => r.Status === "ACTIVE") : [];
+  const errs = V ? V.data_quality.filter((r) => r.Severity === "error").length : "—";
+  const tile = (n, t, go_) => `<button class="tile" onclick="go('${go_}')"><b>${n}</b>${t}</button>`;
+  $("#view").innerHTML = `<div class="tiles">
+      ${tile(act.length, "Active animals", "herd")}${tile(F + " / " + M, "Active female / male", "herd")}
+      ${tile(s.calves_this_year ?? "—", "Calves born " + (s.year || ""), "book")}${tile(errs, "Data errors to check", "quality")}
+      ${tile(unsent().length, "Entries not sent yet", "entries")}</div>
+    ${V ? `<div class="card"><h3>Calving record - active cows</h3><div class="chips">${V.calving_record.classes.map((c) =>
+      `<button class="chip cls ${CLS[c]}" data-c="${esc(c)}">${esc(c)}: <b>${cr.filter((r) => r.Class === c).length}</b></button>`).join("")}</div></div>` : NEEDS_NEW_HERD}
+    <div class="card"><h3>Record something</h3><div class="row">${["calving", "treatment", "weight", "health", "disposal", "camp"].map((k) =>
+      `<button class="btn ${k === "calving" ? "" : "ghost"}" onclick="go('${k}')">${esc(TITLES[k])}</button>`).join("")}</div></div>
+    <p class="muted small">Herd from the PC ${esc((S.herdDoc.published_at || "").slice(0, 16))} · app ${APP_VERSION}</p>`;
+  const ch = $("#view").querySelector(".card .chips");
+  if (ch) ch.onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) { S.cr = { status: "ACTIVE", cls: b.dataset.c, q: "", since: 0 }; go("calvrec"); } };
 }
 
 // ------------------------------------------------------------------ forms

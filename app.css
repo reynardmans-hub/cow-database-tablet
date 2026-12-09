@@ -91,3 +91,5 @@ table.ev td:first-child { white-space: nowrap; color: var(--muted); width: 1%; }
 .search input { flex: 1; min-width: 0; }
 .search .seg { flex: none; }
 a.chip { color: inherit; text-decoration: none; }
+
+.row > label.btn.pick { flex: none; flex-direction: row; align-items: center; justify-content: center; font-size: 1rem; color: #fff; margin: 0; }

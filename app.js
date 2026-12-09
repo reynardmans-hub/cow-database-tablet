@@ -1,7 +1,7 @@
 /* Cow Database tablet - screens. Plain JavaScript, no libraries. */
 "use strict";
 
-const APP_VERSION = "v01.1";
+const APP_VERSION = "v01.2";
 const S = { herdDoc: null, entries: [], herd: new Map(), byPk: new Map(), view: "herd", sel: "",
   filter: "ACTIVE", q: "", gotAt: "", sentAt: "", persisted: false };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -66,7 +66,7 @@ function go(view, arg) {
   v.scrollTop = 0;
   if (!S.herdDoc && !["sync", "entries"].includes(view)) {
     v.innerHTML = `<div class="card"><h2>No herd on this tablet yet</h2>
-      <p>Go to <b>Sync &amp; settings</b>, sign in to OneDrive and tap <b>Get herd</b>.</p>
+      <p>Go to <b>Sync &amp; settings</b> and tap <b>Get herd from OneDrive</b> (CowDB › Snapshot › herd.json).</p>
       <button class="btn" onclick="go('sync')">Open Sync</button></div>`;
     return;
   }
@@ -361,59 +361,97 @@ async function send() {
   rebuild();
   return doc.entries.length;
 }
-function exportFile() {
+function entriesFile() {
   const doc = entriesDoc();
-  const blob = new Blob([JSON.stringify(doc, null, 1)], { type: "application/json" });
+  const name = `cowdb-tablet-${Core.nowStamp().replace(/[-: ]/g, "").slice(0, 14)}.txt`;
+  // .txt so Android's share menu accepts it; the content is JSON, the PC reads it as such.
+  return { doc, file: new File([JSON.stringify(doc, null, 1)], name, { type: "text/plain" }) };
+}
+async function markSent() {
+  for (const e of S.entries) if (!resultOf(e) && e.State === "NEW") { e.State = "SENT"; await Core.putEntry(e); }
+  S.sentAt = Core.nowStamp();
+  await Core.kvSet("sentAt", S.sentAt);
+  rebuild();
+}
+/** Route B: share the entries file to the OneDrive app (CowDB > Outbox > Tablet). */
+async function shareToOneDrive() {
+  const { doc, file } = entriesFile();
+  if (!doc.entries.length) { toast("Nothing to send - every entry is already with the PC"); return; }
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Cow Database entries" });
+    } catch (e) {
+      if (e && e.name === "AbortError") { toast("Not sent - sharing was cancelled"); return; }
+      throw e;
+    }
+    await markSent();
+    toast(`Shared ${doc.entries.length} entries. In OneDrive choose CowDB › Outbox › Tablet`, 5000);
+  } else {
+    download(file);
+    await markSent();
+    toast("Saved to Downloads - upload it to OneDrive CowDB › Outbox › Tablet", 5000);
+  }
+}
+function download(file) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `cowdb-tablet-${Core.nowStamp().replace(/[-: ]/g, "").slice(0, 12)}.json`;
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast(`Exported ${doc.entries.length} entries - copy the file to the PC's Imports folder if needed`, 4000);
+}
+function exportFile() {
+  const { doc, file } = entriesFile();
+  download(file);
+  toast(`Exported ${doc.entries.length} entries (safety copy in Downloads)`, 4000);
 }
 
 async function viewSync() {
   const signed = await OneDrive.signedIn();
   const cid = (await Core.kvGet("clientId")) || "";
   const contrast = document.body.classList.contains("contrast");
+  const n = openEntries().length;
   $("#view").innerHTML = `
-    <div class="card"><h2>Sync with the PC</h2>
+    <div class="card"><h2>Sync with the PC (through OneDrive)</h2>
       <dl class="facts"><dt>Herd from the PC</dt><dd>${S.herdDoc ? esc(S.herdDoc.published_at) + ` (${S.herdDoc.herd.length} animals)` : "none yet"}</dd>
       <dt>Got on this tablet</dt><dd>${esc(S.gotAt) || "—"}</dd><dt>Last sent</dt><dd>${esc(S.sentAt) || "—"}</dd>
-      <dt>Not sent yet</dt><dd>${unsent().length}</dd><dt>OneDrive</dt><dd>${signed ? "signed in" : "not signed in"}</dd></dl>
-      <div class="row" style="margin-top:14px"><button class="btn" id="b-send" ${signed ? "" : "disabled"}>Send</button>
-      <button class="btn" id="b-get" ${signed ? "" : "disabled"}>Get herd</button>
-      <button class="btn ghost" id="b-both" ${signed ? "" : "disabled"}>Send + Get herd</button></div>
-      <p class="muted">Internet is needed only for these buttons. The PC takes entries in the next time the Cow Database opens (or on Sync now).</p></div>
-    <div class="card"><h2>OneDrive sign-in</h2>
-      ${field("cid", "App client ID (from your Microsoft app registration 'Cow_Database')", { value: cid })}
-      <div class="row"><button class="btn ghost" id="b-cid">Save client ID</button>
-      ${signed ? `<button class="btn ghost" id="b-out">Sign out</button>` : `<button class="btn" id="b-in" ${cid ? "" : "disabled"}>Sign in to OneDrive</button>`}</div>
-      <p class="muted">The app can only reach its own folder: OneDrive\\Apps\\Cow_Database. Microsoft may ask you to sign in again from time to time.</p></div>
-    <div class="card"><h2>Safety copies</h2>
-      <div class="row"><button class="btn ghost" id="b-exp">Export entries file</button>
-      <label class="btn ghost" style="display:inline-flex;align-items:center;color:var(--green);margin:0">Load herd file<input type="file" id="b-imp" accept=".json,application/json" hidden></label></div>
-      <p class="muted">Export saves the entries not yet taken in as a file (to Downloads). If OneDrive is not working, put that file in the PC's Imports folder.</p></div>
+      <dt>Not sent yet</dt><dd>${unsent().length}</dd><dt>Waiting for the PC</dt><dd>${n}</dd></dl>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="b-share">Send to OneDrive</button>
+        <label class="btn pick">Get herd from OneDrive<input type="file" id="b-pick" accept=".json,application/json,text/plain" hidden></label>
+      </div>
+      <ol class="muted" style="margin:12px 0 0 18px;padding:0;line-height:1.6">
+        <li><b>Send</b>: choose <b>OneDrive</b> in the share menu, then the folder <b>CowDB › Outbox › Tablet</b>, then Upload.</li>
+        <li>On the PC, open the Cow Database (or Sync now): it takes the entries in and writes a new herd file.</li>
+        <li><b>Get herd</b>: choose <b>OneDrive</b> in the file picker, then <b>CowDB › Snapshot › herd.json</b>.</li>
+      </ol>
+      <p class="muted">Recording needs no internet; only Send and Get herd do. Entries stay on this tablet until the PC has taken them in.</p></div>
+    <div class="card"><h2>Safety copy</h2>
+      <button class="btn ghost" id="b-exp">Export entries file</button>
+      <p class="muted">Saves the entries not yet taken in to Downloads. If OneDrive is not working, copy that file into the PC's Imports folder.</p></div>
     <div class="card"><h2>This tablet</h2>
       <label class="check"><input type="checkbox" id="b-con" ${contrast ? "checked" : ""}> High contrast, large text (bright sun)</label>
       <dl class="facts"><dt>Storage kept permanently</dt><dd>${S.persisted ? "yes" : "not granted (install the app to the home screen)"}</dd><dt>App version</dt><dd>${APP_VERSION}</dd></dl>
-      <p class="muted">Keep a screen lock (PIN or fingerprint) on this tablet: the herd is stored on it.</p></div>`;
+      <p class="muted">Keep a screen lock (PIN or fingerprint) on this tablet: the herd is stored on it.</p></div>
+    <details class="card"><summary><b>Optional: one-tap sync (needs a Microsoft app registration)</b></summary>
+      <p class="muted">Only if a Microsoft app registration 'Cow_Database' exists. Not needed for the steps above.</p>
+      ${field("cid", "App client ID", { value: cid })}
+      <div class="row"><button class="btn ghost" id="b-cid">Save client ID</button>
+      ${signed ? `<button class="btn ghost" id="b-out">Sign out</button><button class="btn" id="b-both">Send + Get herd (one tap)</button>` : `<button class="btn ghost" id="b-in" ${cid ? "" : "disabled"}>Sign in to OneDrive</button>`}</div></details>`;
   const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, 5000); } finally { btn.disabled = false; viewSync(); } };
-  const bs = $("#b-send"), bg = $("#b-get"), bb = $("#b-both");
-  if (bs) bs.onclick = () => busy(bs, async () => toast(`Sent ${await send()} entries`));
-  if (bg) bg.onclick = () => busy(bg, async () => { await getHerd(); toast("Herd updated"); });
-  if (bb) bb.onclick = () => busy(bb, async () => { const n = await send(); await getHerd(); toast(`Sent ${n}; herd updated`); });
+  const bs = $("#b-share");
+  bs.onclick = () => busy(bs, shareToOneDrive);
+  $("#b-pick").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { await acceptHerd(JSON.parse(await file.text())); toast("Herd updated"); } catch (x) { toast(x.message || "That file is not a herd file", 5000); }
+    viewSync();
+  };
+  $("#b-exp").onclick = exportFile;
   $("#b-cid").onclick = async () => { await Core.kvSet("clientId", $("[name=cid]").value.trim()); toast("Client ID saved"); viewSync(); };
   const bi = $("#b-in"); if (bi) bi.onclick = () => OneDrive.signIn().catch((e) => toast(e.message, 5000));
   const bo = $("#b-out"); if (bo) bo.onclick = async () => { await OneDrive.signOut(); viewSync(); };
-  $("#b-exp").onclick = exportFile;
-  $("#b-imp").onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try { await acceptHerd(JSON.parse(await file.text())); toast("Herd loaded from file"); } catch (x) { toast(x.message, 5000); }
-    viewSync();
-  };
+  const bb = $("#b-both"); if (bb) bb.onclick = () => busy(bb, async () => { const k = await send(); await getHerd(); toast(`Sent ${k}; herd updated`); });
   $("#b-con").onchange = async (e) => { document.body.classList.toggle("contrast", e.target.checked); await Core.kvSet("contrast", e.target.checked); };
 }
 
